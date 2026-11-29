@@ -354,6 +354,7 @@ CREATE TABLE `users` (
   `role` enum('attendee','organizer','admin','dev') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'attendee',
   `email_verified` tinyint(1) DEFAULT '0',
   `email_verified_at` datetime DEFAULT NULL,
+  `terms_accepted_at` datetime DEFAULT NULL,
   `avatar` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `avatar_public_id` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `google_id` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
