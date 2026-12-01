@@ -38,7 +38,7 @@ jobs:
       - name: Health check
         run: |
           for i in 1 2 3 4 5 6; do
-            if curl -fsS https://api-aws.ticketer.website/api/health; then
+            if curl -fsS https://api-aws.ticketer.com.ng/api/health; then
               echo "Healthy"
               exit 0
             fi
