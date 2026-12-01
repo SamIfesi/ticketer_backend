@@ -16,6 +16,7 @@ class SitemapController
     ['path' => '/terms',         'priority' => '0.3', 'changefreq' => 'yearly'],
     ['path' => '/privacy',       'priority' => '0.3', 'changefreq' => 'yearly'],
     ['path' => '/refund-policy', 'priority' => '0.3', 'changefreq' => 'yearly'],
+    ['path' => '/contact',       'priority' => '0.7', 'changefreq' => 'monthly'], 
   ];
 
   public static function generate(): void
