@@ -2,29 +2,32 @@
 
 class SitemapController
 {
-  // Static public routes worth letting Google index.
-  // Keep in sync with the public (non-auth, non-role-gated) routes
-  // in src/Routes.jsx. Auth pages, onboarding, and anything behind
-  // ProtectedRoute/RoleRoute are intentionally excluded.
+  // Public pages worth letting Google index. Keep in sync with the public
+  // (non-auth, non-role-gated) routes in the frontend's src/Routes.jsx.
+  // Auth pages, onboarding, "/" (a client-side redirect to /home) and
+  // anything behind ProtectedRoute/RoleRoute are intentionally excluded.
+  // Google ignores <changefreq> and <priority>, so only <loc>/<lastmod> are emitted.
   private const STATIC_PAGES = [
-    ['path' => '/',              'priority' => '1.0', 'changefreq' => 'daily'],
-    ['path' => '/home',          'priority' => '0.9', 'changefreq' => 'daily'],
-    ['path' => '/events',        'priority' => '0.9', 'changefreq' => 'daily'],
-    ['path' => '/about',         'priority' => '0.7', 'changefreq' => 'monthly'],
-    ['path' => '/how-it-works',  'priority' => '0.5', 'changefreq' => 'monthly'],
-    ['path' => '/legal',         'priority' => '0.3', 'changefreq' => 'yearly'],
-    ['path' => '/terms',         'priority' => '0.3', 'changefreq' => 'yearly'],
-    ['path' => '/privacy',       'priority' => '0.3', 'changefreq' => 'yearly'],
-    ['path' => '/refund-policy', 'priority' => '0.3', 'changefreq' => 'yearly'],
-    ['path' => '/contact',       'priority' => '0.7', 'changefreq' => 'monthly'], 
+    '/home',
+    '/events',
+    '/about',
+    '/how-it-works',
+    '/contact',
+    '/legal',
+    '/terms',
+    '/privacy',
+    '/refund-policy',
   ];
+
+  public static function siteUrl(): string
+  {
+    return rtrim(Environment::get('SITE_URL', 'https://ticketer.com.ng'), '/');
+  }
 
   public static function generate(): void
   {
-    header('Content-Type: application/xml; charset=utf-8');
-
     $db = Database::connect();
-    $appUrl = DomainResolver::frontendUrl();
+    $siteUrl = self::siteUrl();
 
     $stmt = $db->prepare("
       SELECT slug, updated_at
@@ -36,30 +39,36 @@ class SitemapController
     $stmt->execute();
     $events = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
+    header('Content-Type: application/xml; charset=utf-8');
+    header('Cache-Control: public, max-age=3600');
+
     echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
     echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
 
-    // Static SPA pages
-    foreach (self::STATIC_PAGES as $page) {
-      $loc = htmlspecialchars("{$appUrl}{$page['path']}", ENT_QUOTES);
-      echo "  <url>\n";
-      echo "    <loc>{$loc}</loc>\n";
-      echo "    <changefreq>{$page['changefreq']}</changefreq>\n";
-      echo "    <priority>{$page['priority']}</priority>\n";
-      echo "  </url>\n";
+    foreach (self::STATIC_PAGES as $path) {
+      self::printUrl($siteUrl . $path);
     }
 
     foreach ($events as $event) {
-      $loc = htmlspecialchars("{$appUrl}/events/{$event['slug']}", ENT_QUOTES);
-      $lastmod = date('Y-m-d', strtotime($event['updated_at']));
-      echo "  <url>\n";
-      echo "    <loc>{$loc}</loc>\n";
-      echo "    <lastmod>{$lastmod}</lastmod>\n";
-      echo "    <changefreq>weekly</changefreq>\n";
-      echo "    <priority>0.8</priority>\n";
-      echo "  </url>\n";
+      $lastmod = !empty($event['updated_at'])
+        ? date('Y-m-d', strtotime($event['updated_at']))
+        : null;
+
+      self::printUrl($siteUrl . '/events/' . rawurlencode($event['slug']), $lastmod);
     }
 
-    echo '</urlset>';
+    echo '</urlset>' . "\n";
+  }
+
+  private static function printUrl(string $loc, ?string $lastmod = null): void
+  {
+    $loc = htmlspecialchars($loc, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+
+    echo "  <url>\n";
+    echo "    <loc>{$loc}</loc>\n";
+    if ($lastmod !== null) {
+      echo "    <lastmod>{$lastmod}</lastmod>\n";
+    }
+    echo "  </url>\n";
   }
 }
