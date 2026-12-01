@@ -94,7 +94,7 @@ class Request
    * builds during rollout, or non-browser API consumers).
    *
    * The cookie fallback is what makes cross-subdomain sessions work —
-   * a cookie set with Domain=.ticketer.website is sent automatically
+   * a cookie set with Domain=.ticketer.com.ng is sent automatically
    * by the browser to every subdomain, no header needed.
    */
   public function bearerToken(): ?string
