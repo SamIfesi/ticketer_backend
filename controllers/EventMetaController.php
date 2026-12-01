@@ -25,7 +25,7 @@ class EventMetaController
       return;
     }
 
-    $frontendUrl = DomainResolver::frontendUrl();
+    $frontendUrl = SitemapController::siteUrl();
     $title = htmlspecialchars($event['title'], ENT_QUOTES);
     $description = htmlspecialchars(mb_substr($event['description'] ?? '', 0, 160), ENT_QUOTES);
     $image = htmlspecialchars($event['banner_image'] ?? '', ENT_QUOTES);
