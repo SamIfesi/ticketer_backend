@@ -295,11 +295,11 @@ class GoogleAuthController
     $displayName = !empty($name) ? $name : explode('@', $email)[0];
 
     $this->db->prepare('
-            INSERT INTO users
-                (name, email, password_hash, role, google_id, auth_provider,
-                 avatar, email_verified, email_verified_at, is_active)
-            VALUES (?, ?, ?, ?, ?, \'google\', ?, 1, NOW(), 1)
-        ')->execute([
+        INSERT INTO users
+            (name, email, password_hash, role, google_id, auth_provider,
+             avatar, email_verified, email_verified_at, terms_accepted_at, is_active)
+        VALUES (?, ?, ?, ?, ?, \'google\', ?, 1, NOW(), NOW(), 1)
+    ')->execute([
       $displayName,
       $email,
       $unusablePasswordHash,
