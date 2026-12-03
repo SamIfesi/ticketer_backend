@@ -70,9 +70,9 @@ class AuthController
 
     // Insert user
     $this->db->prepare('
-            INSERT INTO users (name, email, password_hash, role)
-            VALUES (?, ?, ?, ?)
-        ')->execute([$name, $email, password_hash($password, PASSWORD_BCRYPT), Constants::ROLE_ATTENDEE]);
+        INSERT INTO users (name, email, password_hash, role, terms_accepted_at)
+        VALUES (?, ?, ?, ?, NOW())
+    ')->execute([$name, $email, password_hash($password, PASSWORD_BCRYPT), Constants::ROLE_ATTENDEE]);
 
     $userId = $this->db->lastInsertId();
 
