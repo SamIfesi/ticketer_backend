@@ -116,6 +116,32 @@ class AdminController
             ");
       $stmt->execute([$userId]);
       $user['organizer_summary'] = $stmt->fetch();
+
+      // Events this organizer created (admin can open each one)
+      $stmt = $this->db->prepare("
+                SELECT
+                    e.id,
+                    e.title,
+                    e.slug,
+                    e.location,
+                    e.start_date,
+                    e.end_date,
+                    e.status,
+                    e.total_tickets,
+                    COALESCE(s.tickets_sold, 0) AS tickets_sold
+                FROM events e
+                LEFT JOIN v_event_sales s ON s.event_id = e.id
+                WHERE e.organizer_id = ?
+                  AND e.deleted_at IS NULL
+                ORDER BY e.start_date DESC
+            ");
+      $stmt->execute([$userId]);
+      $user['organized_events'] = array_map(function ($ev) {
+        $ev['id']            = (int) $ev['id'];
+        $ev['total_tickets'] = (int) $ev['total_tickets'];
+        $ev['tickets_sold']  = (int) $ev['tickets_sold'];
+        return $ev;
+      }, $stmt->fetchAll());
     }
 
     // Events & tickets — every paid ticket this user holds, grouped by event.
