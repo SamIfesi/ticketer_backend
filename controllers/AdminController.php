@@ -118,6 +118,105 @@ class AdminController
       $user['organizer_summary'] = $stmt->fetch();
     }
 
+    // Events & tickets — every paid ticket this user holds, grouped by event.
+    // "Scanned" = checked in at least once (single: is_used, multi-day: any ticket_checkins row).
+    $stmt = $this->db->prepare("
+            SELECT
+                t.id,
+                t.ticket_number,
+                t.event_id,
+                t.booking_id,
+                t.is_used,
+                t.used_at,
+                tt.name AS ticket_type,
+                b.booking_number,
+                (SELECT COUNT(*) FROM ticket_checkins tc WHERE tc.ticket_id = t.id) AS days_used,
+                (SELECT MAX(tc.created_at) FROM ticket_checkins tc WHERE tc.ticket_id = t.id) AS last_checked_in_at
+            FROM tickets t
+            JOIN bookings     b  ON b.id  = t.booking_id
+            JOIN ticket_types tt ON tt.id = b.ticket_type_id
+            WHERE t.user_id = ?
+              AND t.deleted_at IS NULL
+              AND b.deleted_at IS NULL
+              AND b.payment_status = 'paid'
+            ORDER BY t.id ASC
+        ");
+    $stmt->execute([$userId]);
+
+    $ticketsByEvent = [];
+    foreach ($stmt->fetchAll() as $row) {
+      $ticketsByEvent[(int) $row['event_id']][] = $row;
+    }
+
+    $ticketEvents   = [];
+    $totalTickets   = 0;
+    $totalScanned   = 0;
+    $eventsAttended = 0;
+
+    if ($ticketsByEvent) {
+      $eventIds = array_keys($ticketsByEvent);
+      $in       = implode(',', array_fill(0, count($eventIds), '?'));
+
+      $evStmt = $this->db->prepare("
+                SELECT id, title, location, start_date, end_date, status, checkin_mode, checkin_days
+                FROM events
+                WHERE id IN ({$in})
+                ORDER BY start_date DESC
+            ");
+      $evStmt->execute($eventIds);
+
+      foreach ($evStmt->fetchAll() as $ev) {
+        $tickets    = [];
+        $scanned    = 0;
+        $bookingIds = [];
+
+        foreach ($ticketsByEvent[(int) $ev['id']] as $row) {
+          $daysUsed  = (int) $row['days_used'];
+          $isScanned = ((int) $row['is_used'] === 1) || $daysUsed > 0;
+
+          if ($isScanned) $scanned++;
+          $bookingIds[$row['booking_id']] = true;
+
+          $tickets[] = [
+            'id'            => (int) $row['id'],
+            'ticket_number' => $row['ticket_number'],
+            'ticket_type'   => $row['ticket_type'],
+            'booking_number' => $row['booking_number'],
+            'scanned'       => $isScanned,
+            'days_used'     => $daysUsed,
+            'scanned_at'    => $row['last_checked_in_at'] ?? $row['used_at'],
+          ];
+        }
+
+        $totalTickets += count($tickets);
+        $totalScanned += $scanned;
+        if ($scanned > 0) $eventsAttended++;
+
+        $ticketEvents[] = [
+          'id'              => (int) $ev['id'],
+          'title'           => $ev['title'],
+          'location'        => $ev['location'],
+          'start_date'      => $ev['start_date'],
+          'end_date'        => $ev['end_date'],
+          'status'          => $ev['status'],
+          'checkin_mode'    => $ev['checkin_mode'],
+          'checkin_days'    => (int) $ev['checkin_days'],
+          'bookings'        => count($bookingIds),
+          'tickets_bought'  => count($tickets),
+          'tickets_scanned' => $scanned,
+          'tickets'         => $tickets,
+        ];
+      }
+    }
+
+    $user['attendance_summary'] = [
+      'events_booked'   => count($ticketEvents),
+      'events_attended' => $eventsAttended,
+      'tickets_bought'  => $totalTickets,
+      'tickets_scanned' => $totalScanned,
+    ];
+    $user['ticket_events'] = $ticketEvents;
+
     Response::success(['user' => $user]);
   }
 
