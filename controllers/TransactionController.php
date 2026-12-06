@@ -24,6 +24,19 @@ class TransactionController
     $this->db      = Database::connect();
   }
 
+  // Every booking logs a "payment_initiated" row (always ₦0 — no money moved
+  // yet). Once the booking is confirmed, failed, force-paid or free, that row
+  // is just history, so hide it from the lists. Unresolved attempts still show.
+  // Expects the log table to be aliased as "tl".
+  private function hideResolvedInitiated(): string
+  {
+    return "NOT (tl.type = 'payment_initiated' AND EXISTS (
+      SELECT 1 FROM transaction_logs t2
+      WHERE t2.booking_id = tl.booking_id
+        AND t2.type IN ('payment_confirmed', 'payment_failed', 'force_payment', 'free_ticket')
+    ))";
+  }
+
   // GET /api/transactions/mine
   // Attendee — their own payment history.
   // Shows every transaction log entry tied to their user_id.
