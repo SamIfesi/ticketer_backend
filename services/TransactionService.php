@@ -111,6 +111,27 @@ class TransactionService
     );
   }
 
+  // Free ticket issued — no money moves and there is no Paystack step.
+  // Shown as a green "Free" entry in the Transactions pages.
+  public static function freeTicketIssued(array $booking, int $organizerId): void
+  {
+    self::log(
+      (int) $booking['id'],
+      (int) $booking['user_id'],
+      (int) $booking['event_id'],
+      $organizerId,
+      'free_ticket',
+      0.00,
+      [
+        'quantity'         => (int) $booking['quantity'],
+        'unit_price'       => 0.00,
+        'ticket_type_name' => $booking['ticket_type_name'] ?? null,
+        'event_title'      => $booking['event_title']      ?? null,
+        'note'             => 'Free ticket issued. No payment required.',
+      ]
+    );
+  }
+
   // Payment failed
   public static function paymentFailed(array $booking, string $reason = ''): void
   {
