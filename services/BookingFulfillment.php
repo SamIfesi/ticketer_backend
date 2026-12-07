@@ -16,6 +16,8 @@
  *    'booking' => array|null,
  *    'paystack_status' => string|null]
  */
+require_once __DIR__ . '/../helpers/AttendeeHelper.php';
+
 class BookingFulfillment
 {
   public static function run(string $reference, ?int $bookingId = null): array
@@ -29,12 +31,12 @@ class BookingFulfillment
              e.location   AS event_location,
              e.start_date AS event_start_date,
              e.organizer_id,
-             u.name  AS user_name,
-             u.email AS user_email
+             COALESCE(u.name,  b.guest_name)  AS user_name,
+             COALESCE(u.email, b.guest_email) AS user_email
       FROM bookings b
       JOIN ticket_types tt ON tt.id = b.ticket_type_id
       JOIN events e        ON e.id  = b.event_id
-      JOIN users u         ON u.id  = b.user_id
+      LEFT JOIN users u    ON u.id  = b.user_id
       WHERE %s
     ";
 
@@ -158,18 +160,26 @@ class BookingFulfillment
       $existing = (int) $c->fetchColumn();
 
       $ins = $db->prepare("
-        INSERT INTO tickets (booking_id, user_id, event_id, qr_token)
-        VALUES (?, ?, ?, ?)
+        INSERT INTO tickets (booking_id, user_id, event_id, qr_token, attendee_name, attendee_email)
+        VALUES (?, ?, ?, ?, ?, ?)
       ");
       $setNumber = $db->prepare("UPDATE tickets SET ticket_number = ? WHERE id = ?");
 
       $issued = $existing;
       for ($i = $existing; $i < (int) $booking['quantity']; $i++) {
+        $holder = AttendeeHelper::forTicket(
+          $booking['attendees'] ?? null,
+          $i,
+          $booking['user_name'],
+          $booking['user_email']
+        );
         $ins->execute([
           $booking['id'],
           $booking['user_id'],
           $booking['event_id'],
           TokenHelper::generateQRToken(),
+          $holder['name'],
+          $holder['email'],
         ]);
         $ticketId = (int) $db->lastInsertId();
         $setNumber->execute([TokenHelper::generateDisplayId($ticketId, 'TK'), $ticketId]);
@@ -242,7 +252,9 @@ class BookingFulfillment
         $booking['ticket_type_name'],
         (int) $booking['quantity'],
         (float) $booking['total_amount'],
-        Environment::get('FRONTEND_URL') . '/my-bookings',
+        !empty($booking['guest_token'])
+          ? rtrim(Environment::get('FRONTEND_URL'), '/') . '/guest/tickets/' . $booking['guest_token']
+          : Environment::get('FRONTEND_URL') . '/my-bookings',
         $reference
       );
     } catch (\Throwable $e) {
