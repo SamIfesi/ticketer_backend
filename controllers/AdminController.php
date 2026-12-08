@@ -103,7 +103,7 @@ class AdminController
     $user['booking_summary'] = $stmt->fetch();
 
     // Organizer summary — join v_event_sales for accurate ticket counts
-    if ($user['role'] === Constants::ROLE_ORGANIZER) {
+    if (in_array($user['role'], [Constants::ROLE_ORGANIZER, Constants::ROLE_ADMIN, Constants::ROLE_DEV], true)) {
       $stmt = $this->db->prepare("
                 SELECT
                     COUNT(e.id)                                                        AS total_events,
