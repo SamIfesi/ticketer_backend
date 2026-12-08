@@ -94,7 +94,8 @@ class AdminController
     $stmt = $this->db->prepare("
             SELECT
                 COUNT(*)                                      AS total_bookings,
-                SUM(total_amount)                             AS total_spent,
+                COALESCE(SUM(total_amount), 0)                AS total_initiated,
+                COALESCE(SUM(CASE WHEN payment_status = 'paid' THEN total_amount ELSE 0 END), 0) AS total_paid,
                 SUM(CASE WHEN payment_status = 'paid' THEN 1 ELSE 0 END) AS paid_bookings
             FROM bookings
             WHERE user_id = ? AND deleted_at IS NULL
