@@ -43,6 +43,40 @@ function logLine(string $msg): void
   echo '[' . date('Y-m-d H:i:s') . '] ' . $msg . "\n";
 }
 
+// Flips a stale pending booking to 'failed' AND appends the matching
+// 'payment_failed' row to transaction_logs, so the Transactions pages stop
+// showing it as "Initiated". Returns true only if this call did the flip.
+function markBookingFailed(PDO $db, int $bookingId, string $reason): bool
+{
+  $upd = $db->prepare("
+      UPDATE bookings SET payment_status = 'failed'
+      WHERE id = ? AND payment_status = 'pending'
+  ");
+  $upd->execute([$bookingId]);
+
+  if ($upd->rowCount() !== 1) {
+    return false; // already handled elsewhere (e.g. paid via webhook)
+  }
+
+  $stmt = $db->prepare("
+      SELECT b.id, b.user_id, b.event_id, b.quantity, b.unit_price,
+             b.paystack_reference,
+             e.organizer_id, e.title AS event_title,
+             tt.name AS ticket_type_name
+      FROM bookings b
+      JOIN events e        ON e.id  = b.event_id
+      JOIN ticket_types tt ON tt.id = b.ticket_type_id
+      WHERE b.id = ?
+  ");
+  $stmt->execute([$bookingId]);
+  $booking = $stmt->fetch(PDO::FETCH_ASSOC);
+
+  if ($booking) {
+    TransactionService::paymentFailed($booking, $reason);
+  }
+  return true;
+}
+
 // ── Prevent overlapping runs ─────────────────────────────────
 // Reconciliation calls Paystack, so a slow run must not stack with the next
 // minute's run and double-process the same bookings.
@@ -118,11 +152,9 @@ try {
         && (int) $b['age_minutes'] >= 120
         && in_array($result['paystack_status'], ['abandoned', 'failed', 'reversed'], true)
       ) {
-        $db->prepare("
-            UPDATE bookings SET payment_status = 'failed'
-            WHERE id = ? AND payment_status = 'pending'
-        ")->execute([$bookingId]);
-        logLine("Booking #{$bookingId} marked failed (Paystack: {$result['paystack_status']}).");
+        if (markBookingFailed($db, $bookingId, "Payment not completed (Paystack: {$result['paystack_status']}).")) {
+          logLine("Booking #{$bookingId} marked failed (Paystack: {$result['paystack_status']}).");
+        }
       }
     } catch (\Throwable $e) {
       $msg = $e->getMessage();
@@ -133,12 +165,9 @@ try {
         && (int) $b['age_minutes'] >= 120
         && stripos($msg, 'not found') !== false
       ) {
-        $db->prepare("
-            UPDATE bookings
-             SET payment_status = 'failed'
-            WHERE id = ? AND payment_status = 'pending'
-        ")->execute([$bookingId]);
-        logLine("Booking #{$bookingId} marked failed (reference unknown to Paystack).");
+        if (markBookingFailed($db, $bookingId, "Payment never started (reference unknown to paystack).")) {
+          logLine("Booking #{$bookingId} marked failed (Paystack: reference unknown).");
+        }
       } else {
         // Network blip, rate limit, etc. — leave it pending and retry next run.
         logLine("Reconcile skipped for booking #{$bookingId}: {$msg}");
