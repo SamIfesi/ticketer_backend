@@ -17,10 +17,41 @@ class BookingController
   // and returns Paystack payment details to React
   public function store(): void
   {
-    $userId       = $this->request->user['id'];
-    $userEmail    = $this->request->user['email'];
+    $user         = $this->request->user;               // null = guest checkout
+    $isGuest      = $user === null;
+    $userId       = $isGuest ? null : (int) $user['id'];
+    $buyerName    = $isGuest ? trim((string) $this->request->input('buyer_name', ''))  : (string) $user['name'];
+    $buyerEmail   = $isGuest ? strtolower(trim((string) $this->request->input('buyer_email', ''))) : (string) $user['email'];
+    $userEmail    = $buyerEmail;
     $ticketTypeId = (int) $this->request->input('ticket_type_id');
     $quantity     = max(1, (int) $this->request->input('quantity', 1));
+
+    $guestToken = null;
+    if ($isGuest) {
+      $errors = [];
+      if (mb_strlen($buyerName) < 3 || mb_strlen($buyerName) > 150) {
+        $errors['buyer_name'] = 'Enter your full name.';
+      }
+      if (mb_strlen($buyerEmail) > 200 || !filter_var($buyerEmail, FILTER_VALIDATE_EMAIL)) {
+        $errors['buyer_email'] = 'Enter a valid email address.';
+      }
+      if ($errors) {
+        Response::validationError($errors);
+      }
+
+      $rl = RateLimiter::attempt('guest_booking:' . $this->request->ip(), 10, 600);
+      if (!$rl['allowed']) {
+        Response::error('Too many attempts. Please try again in a few minutes.', 429);
+      }
+
+      $guestToken = bin2hex(random_bytes(32));
+    }
+
+    [$attendees, $attendeeErrors] = AttendeeHelper::parse($this->request->input('attendees'), $quantity);
+    if ($attendeeErrors) {
+      Response::validationError($attendeeErrors);
+    }
+    $attendeesJson = $attendees ? json_encode($attendees) : null;
 
     if (!$ticketTypeId) {
       Response::validationError(['ticket_type_id' => 'Please select a ticket type.']);
@@ -101,12 +132,16 @@ class BookingController
       if ($totalAmount == 0) {
         $stmt = $this->db->prepare("
                     INSERT INTO bookings
-                        (user_id, event_id, ticket_type_id, quantity, unit_price, total_amount, payment_status, paid_at)
+                        (user_id, guest_name, guest_email, guest_token, attendees, event_id, ticket_type_id, quantity, unit_price, total_amount, payment_status, paid_at)
                     VALUES
-                        (?, ?, ?, ?, 0, 0, 'paid', NOW())
+                        (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'paid', NOW())
                 ");
         $stmt->execute([
           $userId,
+          $isGuest ? $buyerName  : null,
+          $isGuest ? $buyerEmail : null,
+          $guestToken,
+          $attendeesJson,
           $ticketType['event_id'],
           $ticketTypeId,
           $quantity,
@@ -130,16 +165,19 @@ class BookingController
         // Issue one ticket row per quantity purchased
         $tickets = [];
         $stmt    = $this->db->prepare("
-                    INSERT INTO tickets (booking_id, user_id, event_id, qr_token)
-                    VALUES (?, ?, ?, ?)
+                    INSERT INTO tickets (booking_id, user_id, event_id, qr_token, attendee_name, attendee_email)
+                    VALUES (?, ?, ?, ?, ?, ?)
                 ");
         for ($i = 0; $i < $quantity; $i++) {
           $qrToken = TokenHelper::generateQRToken();
+          $holder  = AttendeeHelper::forTicket($attendeesJson, $i, $buyerName, $buyerEmail);
           $stmt->execute([
             $bookingId,
             $userId,
             $ticketType['event_id'],
             $qrToken,
+            $holder['name'],
+            $holder['email'],
           ]);
           $ticketId     = (int) $this->db->lastInsertId();
           $ticketNumber = TokenHelper::generateDisplayId($ticketId, 'TK');
@@ -174,14 +212,16 @@ class BookingController
         // Send confirmation email outside the transaction
         QueueService::sendTicketConfirmation(
           $userEmail,
-          $this->request->user['name'],
+          $buyerName,
           $ticketType['event_title'],
           $ticketType['event_start_date'],
           $ticketType['event_location'] ?? '',
           $ticketType['name'],
           $quantity,
           0,
-          DomainResolver::frontendUrl() . '/my-tickets',
+          $isGuest
+            ? DomainResolver::frontendUrl() . '/guest/tickets/' . $guestToken
+            : DomainResolver::frontendUrl() . '/my-tickets',
           'free-' . $bookingId
         );
         QueueService::generateTicket($bookingId, 10); // Queue ticket PDF generation
@@ -191,6 +231,7 @@ class BookingController
           'booking_number' => $bookingNumber,
           'free'           => true,
           'tickets'        => $tickets,
+          'guest_token'    => $guestToken,
         ], 'Your free ticket has been issued!');
         return;
       }
@@ -202,12 +243,16 @@ class BookingController
       // 8. Create a PENDING booking — stays pending until payment verified
       $stmt = $this->db->prepare("
                 INSERT INTO bookings
-                    (user_id, event_id, ticket_type_id, quantity, unit_price, total_amount, paystack_reference, payment_status)
+                    (user_id, guest_name, guest_email, guest_token, attendees, event_id, ticket_type_id, quantity, unit_price, total_amount, paystack_reference, payment_status)
                 VALUES
-                    (?, ?, ?, ?, ?, ?, ?, 'pending')
+                    (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
             ");
       $stmt->execute([
         $userId,
+        $isGuest ? $buyerName  : null,
+        $isGuest ? $buyerEmail : null,
+        $guestToken,
+        $attendeesJson,
         $ticketType['event_id'],
         $ticketTypeId,
         $quantity,
@@ -270,6 +315,7 @@ class BookingController
           'amount'            => $totalAmount,
           'authorization_url' => $transaction['authorization_url'],
           'access_code'       => $transaction['access_code'],
+          'guest_token'       => $guestToken,
         ], 'Payment initialized. Complete your payment to confirm booking.');
       } catch (Exception $e) {
         // If Paystack initialization fails, clean up the pending booking
@@ -524,12 +570,12 @@ class BookingController
                 e.start_date   AS event_start_date,
                 e.organizer_id,
                 tt.name        AS ticket_type,
-                u.name         AS attendee_name,
-                u.email        AS attendee_email
+                COALESCE(b.guest_name,  u.name)  AS attendee_name,
+                COALESCE(b.guest_email, u.email) AS attendee_email
             FROM bookings b
             JOIN events       e  ON e.id  = b.event_id
             JOIN ticket_types tt ON tt.id = b.ticket_type_id
-            JOIN users        u  ON u.id  = b.user_id
+            LEFT JOIN users   u  ON u.id  = b.user_id
             WHERE b.id         = ?
               AND b.deleted_at IS NULL
         ");
@@ -551,7 +597,7 @@ class BookingController
 
     // Fetch tickets for this booking
     $stmt = $this->db->prepare("
-            SELECT id, ticket_number, qr_token, is_used, used_at, created_at
+            SELECT id, ticket_number, qr_token, is_used, used_at, created_at, attendee_name, attendee_email
             FROM tickets
             WHERE booking_id = ? AND deleted_at IS NULL
         ");
@@ -593,11 +639,11 @@ class BookingController
                 b.paid_at,
                 b.refunded_at,
                 b.created_at,
-                u.name  AS attendee_name,
-                u.email AS attendee_email,
+                COALESCE(b.guest_name,  u.name)  AS attendee_name,
+                COALESCE(b.guest_email, u.email) AS attendee_email,
                 tt.name AS ticket_type
             FROM bookings b
-            JOIN users        u  ON u.id  = b.user_id
+            LEFT JOIN users   u  ON u.id  = b.user_id
             JOIN ticket_types tt ON tt.id = b.ticket_type_id
             WHERE b.event_id       = ?
               AND b.payment_status = 'paid'
