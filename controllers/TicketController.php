@@ -49,13 +49,13 @@ class TicketController
                 e.checkin_mode,
                 e.checkin_days,
                 tt.name       AS ticket_type,
-                u.name        AS attendee_name,
-                u.email       AS attendee_email
+                COALESCE(t.attendee_name, u.name) AS attendee_name,
+                COALESCE(t.attendee_email, u.email) AS attendee_email
             FROM tickets t
             JOIN bookings     b  ON b.id  = t.booking_id
             JOIN events       e  ON e.id  = t.event_id
             JOIN ticket_types tt ON tt.id = b.ticket_type_id
-            JOIN users        u  ON u.id  = t.user_id
+            LEFT JOIN users        u  ON u.id  = t.user_id
             WHERE t.id = ?
         ");
     $stmt->execute([$ticketId]);
@@ -263,13 +263,13 @@ class TicketController
                 e.start_date,
                 e.checkin_mode,
                 e.checkin_days,
-                u.name        AS attendee_name,
+                COALESCE(t.attendee_name, u.name) AS attendee_name,
                 tt.name       AS ticket_type
             FROM tickets t
             JOIN events       e  ON e.id  = t.event_id
             JOIN bookings     b  ON b.id  = t.booking_id
             JOIN ticket_types tt ON tt.id = b.ticket_type_id
-            JOIN users        u  ON u.id  = t.user_id
+            LEFT JOIN users        u  ON u.id  = t.user_id
             WHERE t.qr_token = ?
         ");
     $stmt->execute([$qrToken]);
@@ -466,8 +466,8 @@ class TicketController
                 SELECT
                     t.id,
                   t.ticket_number,
-                    u.name        AS attendee_name,
-                    u.email       AS attendee_email,
+                    COALESCE(t.attendee_name, u.name) AS attendee_name,
+                    COALESCE(t.attendee_email, u.email) AS attendee_email,
                     tt.name       AS ticket_type,
                   b.booking_number,
                     (
@@ -483,11 +483,11 @@ class TicketController
                         WHERE tc.ticket_id = t.id AND tc.day_number = ?
                     ) AS is_used
                 FROM tickets t
-                JOIN users        u  ON u.id  = t.user_id
+                LEFT JOIN users        u  ON u.id  = t.user_id
                 JOIN bookings     b  ON b.id  = t.booking_id
                 JOIN ticket_types tt ON tt.id = b.ticket_type_id
                 WHERE t.event_id = ?
-                ORDER BY is_used ASC, u.name ASC
+                ORDER BY is_used ASC, attendee_name ASC
             ");
       $stmt->execute([$day, $eventId]);
       $tickets = $stmt->fetchAll();
@@ -525,16 +525,16 @@ class TicketController
               t.ticket_number,
                 t.is_used,
                 t.used_at,
-                u.name        AS attendee_name,
-                u.email       AS attendee_email,
+                COALESCE(t.attendee_name, u.name) AS attendee_name,
+                COALESCE(t.attendee_email, u.email) AS attendee_email,
               tt.name       AS ticket_type,
               b.booking_number
             FROM tickets t
-            JOIN users        u  ON u.id  = t.user_id
+            LEFT JOIN users        u  ON u.id  = t.user_id
             JOIN bookings     b  ON b.id  = t.booking_id
             JOIN ticket_types tt ON tt.id = b.ticket_type_id
             WHERE t.event_id = ?
-            ORDER BY t.is_used ASC, u.name ASC
+            ORDER BY t.is_used ASC, attendee_name ASC
         ");
     $stmt->execute([$eventId]);
     $tickets = $stmt->fetchAll();
