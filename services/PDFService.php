@@ -64,21 +64,17 @@ class PDFService
                 e.start_date        AS event_start_date,
                 e.end_date          AS event_end_date,
                 e.banner_image      AS event_banner,
-
                 tt.name             AS ticket_type,
                 tt.price            AS ticket_price,
-
                 u.id                AS user_id,
-                u.name              AS attendee_name,
-                u.email             AS attendee_email,
-
+                COALESCE(b.guest_name, u.name) AS attendee_name,
+                COALESCE(b.guest_email, u.email) AS attendee_email,
                 org.name            AS organizer_name,
-
                 c.name              AS category_name
             FROM bookings b
             JOIN events       e   ON e.id   = b.event_id
             JOIN ticket_types tt  ON tt.id  = b.ticket_type_id
-            JOIN users        u   ON u.id   = b.user_id
+            LEFT JOIN users   u   ON u.id   = b.user_id
             JOIN users        org ON org.id = e.organizer_id
             LEFT JOIN categories c ON c.id  = e.category_id
             WHERE b.id             = ?
@@ -95,7 +91,7 @@ class PDFService
     // ── Fetch individual tickets ──────────────────────────
     $stmt = $db->prepare("
             SELECT id, qr_token, is_used, used_at
-                 , ticket_number
+                 , ticket_number, attendee_name, attendee_email
             FROM tickets
             WHERE booking_id = ?
               AND deleted_at IS NULL
@@ -314,7 +310,7 @@ class PDFService
 
     $venue      = htmlspecialchars($booking['event_location'] ?? 'TBC');
     $ticketType = htmlspecialchars($booking['ticket_type']);
-    $holderName = htmlspecialchars($booking['attendee_name']);
+    $holderName = htmlspecialchars((string) ($ticket['attendee_name'] ?? $booking['attendee_name'] ?? ''));
     $eventTitle = htmlspecialchars($booking['event_title']);
 
     // ── Ticket status ─────────────────────────────────────
