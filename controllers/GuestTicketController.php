@@ -42,9 +42,15 @@ class GuestTicketController
 
     $paid = in_array($result['status'], ['paid', 'already_paid'], true);
 
+    if (!$paid) {
+      Response::error('We could not confirm your payment yet. If you were charged, your tickets will be emailed to you shortly.', 402);
+      return;
+    }
+
     Response::success([
       'status'         => $result['status'],
       'paid'           => $paid,
+      'tickets_issued' => (int) ($result['booking']['quantity'] ?? 0),
       'booking_id'     => $result['booking']['id'] ?? null,
       'booking_number' => $result['booking']['booking_number'] ?? null,
       'guest_token'    => $token,
