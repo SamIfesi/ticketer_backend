@@ -170,10 +170,11 @@ class TransactionController
                 tl.event_title,
                 tl.note,
                 tl.created_at,
-                u.name  AS attendee_name,
-                u.email AS attendee_email
+                COALESCE(u.name, gb.guest_name) AS attendee_name,
+                COALESCE(u.email, gb.guest_email) AS attendee_email
             FROM transaction_logs tl
-            JOIN users u ON u.id = tl.user_id
+            LEFT JOIN users u ON u.id = tl.user_id
+            LEFT JOIN bookings gb ON gb.id = tl.booking_id
             WHERE {$where}
             ORDER BY tl.created_at DESC
             LIMIT ? OFFSET ?
@@ -252,13 +253,14 @@ class TransactionController
     $stmt = $this->db->prepare("
             SELECT
                 tl.*,
-                u.name        AS attendee_name,
-                u.email       AS attendee_email,
+                COALESCE(u.name,  gb.guest_name)  AS attendee_name,
+                COALESCE(u.email, gb.guest_email) AS attendee_email,
                 org.name      AS organizer_name,
                 pb.name       AS performed_by_name
             FROM transaction_logs tl
-            JOIN users u   ON u.id   = tl.user_id
-            JOIN users org ON org.id = tl.organizer_id
+            LEFT JOIN users u      ON u.id   = tl.user_id
+            LEFT JOIN bookings gb  ON gb.id  = tl.booking_id
+            JOIN users org         ON org.id = tl.organizer_id
             LEFT JOIN users pb ON pb.id = tl.performed_by
             WHERE {$where}
             ORDER BY tl.created_at DESC
@@ -348,10 +350,12 @@ class TransactionController
     $stmt = $this->db->prepare("
             SELECT
                 tl.*,
-                u.name  AS attendee_name,
+                COALESCE(u.name, gb.guest_name) AS attendee_name,
+                COALESCE(u.email, gb.guest_email) AS attendee_email,
                 pb.name AS performed_by_name
             FROM transaction_logs tl
-            JOIN users u ON u.id = tl.user_id
+            LEFT JOIN users u ON u.id = tl.user_id
+            LEFT JOIN bookings gb ON gb.id = tl.booking_id
             LEFT JOIN users pb ON pb.id = tl.performed_by
             WHERE tl.booking_id = ?
             ORDER BY tl.created_at ASC
