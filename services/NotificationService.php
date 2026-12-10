@@ -22,6 +22,9 @@ class NotificationService
     ?int    $relatedId   = null,
     ?string $relatedType = null
   ): bool {
+    if ($userId <= 0) {
+      return false; // guest checkout has no in-app inbox
+    }
     try {
       self::db()->prepare("
                 INSERT INTO notifications
