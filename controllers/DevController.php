@@ -300,8 +300,8 @@ class DevController
     // Issue tickets
     $tickets = [];
     $stmt    = $this->db->prepare("
-            INSERT INTO tickets (booking_id, user_id, event_id, qr_token) VALUES (?, ?, ?, ?)
-        ");
+      INSERT INTO tickets (booking_id, user_id, event_id, qr_token, attendee_name, attendee_email) VALUES (?, ?, ?, ?, ?, ?)
+    ");
 
     for ($i = 0; $i < (int) $booking['quantity']; $i++) {
       $qrToken = TokenHelper::generateQRToken();
@@ -310,6 +310,8 @@ class DevController
         $booking['user_id'],
         $booking['event_id'],
         $qrToken,
+        $booking['user_name'] ?? $booking['guest_name'],
+        $booking['user_email'] ?? $booking['guest_email'],
       ]);
       $tickets[] = $qrToken;
     }
