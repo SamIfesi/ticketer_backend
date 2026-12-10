@@ -58,14 +58,20 @@ foreach ($events as $event) {
 
   echo "[" . date('Y-m-d H:i:s') . "] Processing event #{$eventId} — {$event['title']}\n";
 
-  // Every distinct attendee with a paid, non-deleted booking for this event
+  // Every ticket holder with a paid, non-deleted booking for this event.
+  // Falls back to the buyer's email for tickets issued before attendee fields existed.
   $stmt = $db->prepare("
-        SELECT DISTINCT u.id, u.name, u.email
-        FROM bookings b
-        JOIN users u ON u.id = b.user_id
+        SELECT DISTINCT
+               LOWER(COALESCE(t.attendee_email, u.email, b.guest_email)) AS email,
+               COALESCE(t.attendee_name, u.name, b.guest_name)           AS name,
+               b.user_id, b.guest_email, b.guest_token
+        FROM tickets t
+        JOIN bookings b       ON b.id = t.booking_id
+        LEFT JOIN users u     ON u.id = b.user_id
         WHERE b.event_id        = ?
           AND b.payment_status  = 'paid'
           AND b.deleted_at      IS NULL
+          AND t.deleted_at      IS NULL
     ");
   $stmt->execute([$eventId]);
   $attendees = $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -75,24 +81,38 @@ foreach ($events as $event) {
   } else {
     $eventUrl = "{$frontendUrl}/events/{$event['slug']}";
 
+    $seen = [];
     foreach ($attendees as $attendee) {
+      $email = strtolower((string) $attendee['email']);
+      if ($email === '' || isset($seen[$email])) {
+        continue; // one reminder per email address per event
+      }
+      $seen[$email] = true;
+
+      // The guest ticket link only goes to the guest buyer themselves
+      $pageUrl = (!empty($attendee['guest_token']) && $email === strtolower((string) $attendee['guest_email']))
+        ? $frontendUrl . '/guest/tickets/' . $attendee['guest_token']
+        : $eventUrl;
+
       // Queue the reminder email
       QueueService::sendEventReminder(
-        $attendee['email'],
-        $attendee['name'],
+        $email,
+        (string) ($attendee['name'] ?? ''),
         $event['title'],
         $event['start_date'],
         $event['location'] ?? '',
-        $eventUrl
+        $pageUrl
       );
 
-      // Push the in-app notification too
-      NotificationService::eventReminder(
-        (int) $attendee['id'],
-        $eventId,
-        $event['title'],
-        $event['start_date']
-      );
+      // In-app notification only for registered users
+      if ((int) $attendee['user_id'] > 0) {
+        NotificationService::eventReminder(
+          (int) $attendee['user_id'],
+          $eventId,
+          $event['title'],
+          $event['start_date']
+        );
+      }
     }
 
     echo "[" . date('Y-m-d H:i:s') . "]   Queued reminders for " . count($attendees) . " attendee(s).\n";
