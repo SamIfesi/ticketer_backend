@@ -244,11 +244,11 @@ class DevController
                 b.total_amount,
                 b.payment_status,
                 b.created_at,
-                u.name  AS user_name,
-                u.email AS user_email,
+                COALESCE(u.name, b.guest_name) AS user_name,
+                COALESCE(u.email, b.guest_email) AS user_email,
                 e.title AS event_title
             FROM bookings b
-            JOIN users  u ON u.id = b.user_id
+            LEFT JOIN users u ON u.id = b.user_id
             JOIN events e ON e.id = b.event_id
             WHERE b.payment_status IN ('failed', 'pending')
               AND b.deleted_at IS NULL
@@ -277,7 +277,7 @@ class DevController
                    e.location AS event_location, e.start_date AS event_start_date
             FROM bookings b
             JOIN events       e  ON e.id  = b.event_id
-            JOIN users        u  ON u.id  = b.user_id
+            LEFT JOIN users        u  ON u.id  = b.user_id
             JOIN ticket_types tt ON tt.id = b.ticket_type_id
             WHERE b.id = ?
         ");

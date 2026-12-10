@@ -221,7 +221,7 @@ class MailService
       $this->spacer(24) .
       $this->button('View My Tickets', $pageUrl) .
       $this->spacer(16) .
-      $this->muted('Show your QR code at the gate for check-in. Your tickets are in your dashboard.');
+      $this->muted('Show your QR code at the gate for check-in. Open your tickets any time from the link in this email..');
 
     return $this->send(
       $toEmail,
