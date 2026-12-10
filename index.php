@@ -84,6 +84,7 @@ require_once __DIR__ . '/controllers/GoogleAuthController.php';
 require_once __DIR__ . '/controllers/EventMetaController.php';
 require_once __DIR__ . '/controllers/SitemapController.php';
 require_once __DIR__ . '/controllers/WebhookController.php';
+require_once __DIR__ . '/controllers/GuestTicketController.php';
 
 
 // 3. BOOTSTRAP
@@ -125,6 +126,7 @@ require_once __DIR__ . '/routes/payouts.php';
 require_once __DIR__ . '/routes/cloudinary.php';
 require_once __DIR__ . '/routes/dev.php';
 require_once __DIR__ . '/routes/webhooks.php';
+require_once __DIR__ . '/routes/guest.php';
 
 
 // 6. DISPATCH
