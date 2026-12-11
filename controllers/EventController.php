@@ -486,7 +486,7 @@ class EventController
               price        = COALESCE(?, price),
               quantity     = COALESCE(?, quantity),
               quantity_held = COALESCE(?, quantity_held),
-              sales_end_at = ?..
+              sales_end_at = ?
             WHERE id = ? AND event_id = ?
           ")->execute([
             $type['name']         ?? null,
