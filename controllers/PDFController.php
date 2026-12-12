@@ -226,6 +226,50 @@ class TicketPDFController
     ]);
   }
 
+  // GET /api/guest/tickets/:token/:id/download
+  // Guest downloads one ticket's PDF. No login: the 64-char guest_token
+  // from their email link is the proof of ownership.
+  public function guestDownloadSingle(array $params): void
+  {
+    $ticket = $this->fetchGuestTicket((string) ($params['token'] ?? ''), (int) ($params['id'] ?? 0));
+    $this->serveSinglePdf((int) $ticket['id'], (int) $ticket['booking_id']);
+  }
+
+  // GET /api/guest/tickets/:token/:id/download/png
+  public function guestDownloadSinglePng(array $params): void
+  {
+    $ticket = $this->fetchGuestTicket((string) ($params['token'] ?? ''), (int) ($params['id'] ?? 0));
+    $this->serveSinglePng((int) $ticket['id'], (int) $ticket['booking_id']);
+  }
+
+  private function fetchGuestTicket(string $token, int $ticketId): array
+  {
+    if (!preg_match('/^[a-f0-9]{64}$/', $token) || $ticketId <= 0) {
+      Response::notFound('Ticket not found.');
+    }
+
+    $stmt = $this->db->prepare("
+            SELECT t.id, t.booking_id, b.payment_status
+            FROM tickets t
+            JOIN bookings b ON b.id = t.booking_id
+            WHERE t.id = ?
+              AND b.guest_token = ?
+              AND t.deleted_at IS NULL
+              AND b.deleted_at IS NULL
+        ");
+    $stmt->execute([$ticketId, $token]);
+    $ticket = $stmt->fetch();
+
+    if (!$ticket) {
+      Response::notFound('Ticket not found.');
+    }
+    if ($ticket['payment_status'] !== Constants::PAYMENT_PAID) {
+      Response::error('A ticket is only available for confirmed paid bookings.', 400);
+    }
+
+    return $ticket;
+  }
+
   // PRIVATE HELPERS
 
   private function serveSinglePdf(int $ticketId, int $bookingId): void
