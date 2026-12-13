@@ -68,12 +68,16 @@ class GuestTicketController
     $stmt = $this->db->prepare("
       SELECT b.id, b.booking_number, b.quantity, b.total_amount, b.payment_status,
              b.guest_name, b.guest_email,
-             e.title AS event_title, e.slug AS event_slug,
+             b.unit_price,
+             e.id AS event_id, e.title AS event_title, e.slug AS event_slug,
              e.location AS event_location, e.start_date AS event_start_date,
+             e.banner_image, e.checkin_mode, e.checkin_days,
+             c.name AS category_name,
              tt.name AS ticket_type
       FROM bookings b
       JOIN events e        ON e.id  = b.event_id
       JOIN ticket_types tt ON tt.id = b.ticket_type_id
+      LEFT JOIN categories c ON c.id = e.category_id
       WHERE b.guest_token = ? AND b.deleted_at IS NULL
     ");
     $stmt->execute([$token]);
@@ -94,9 +98,21 @@ class GuestTicketController
       $t->execute([$booking['id']]);
       $tickets = $t->fetchAll();
 
+      $isMultiDay = ($booking['checkin_mode'] ?? '') === Constants::CHECKIN_MODE_MULTI_DAY;
       foreach ($tickets as &$ticket) {
         QRCodeService::generate($ticket['qr_token']);
         $ticket['qr_code_url'] = QRCodeService::getUrl($ticket['qr_token']);
+        $ticket['status']      = $ticket['is_used'] ? 'used' : 'valid';
+
+        if ($isMultiDay) {
+          $c = $this->db->prepare("SELECT COUNT(*) FROM ticket_checkins WHERE ticket_id = ?");
+          $c->execute([$ticket['id']]);
+          $ticket['days_used']  = (int) $c->fetchColumn();
+          $ticket['total_days'] = (int) $booking['checkin_days'];
+        }
+
+        // Same as the logged-in ticket API: the page only needs the image URL
+        unset($ticket['qr_token']);
       }
       unset($ticket);
     }
