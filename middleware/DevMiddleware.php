@@ -18,8 +18,21 @@ class DevMiddleware
 
         $payload = JWTService::verify($token);
 
-        if (!$payload || $payload['role'] !== Constants::ROLE_DEV) {
+        if (!$payload || ($payload['role'] ?? null) !== Constants::ROLE_DEV) {
             // Same — 404 not 403, keeps the backdoor invisible
+            Response::notFound();
+        }
+
+        // Same "log out other devices" check AuthMiddleware does, so a revoked
+        // dev session can't keep using these routes until the JWT expires.
+        $currentVersion = (new AuthMiddleware())->currentTokenVersion((int) $payload['id']);
+
+        if ($currentVersion === null || (int) ($payload['tv'] ?? -1) !== $currentVersion) {
+            Response::notFound();
+        }
+
+        // Dev tools are only reachable from dev.ticketer.com.ng
+        if (!DomainResolver::originIsOneOf(['dev'])) {
             Response::notFound();
         }
 

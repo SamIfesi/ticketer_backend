@@ -4,21 +4,27 @@ declare(strict_types=1);
 date_default_timezone_set('UTC');
 
 
-// 1. CORS
+// 1. CORS — explicit whitelist: root, app, support, admin and dev on each
+// domain we serve (see DomainResolver). No wildcard subdomain matching.
 
-$allowedOriginPattern = '/^https:\/\/([a-z0-9-]+\.)?ticketer\.(website|com\.ng)$/i';
-
-$isLocalDev = preg_match('/^http:\/\/localhost(:\d+)?$/i', $_SERVER['HTTP_ORIGIN'] ?? '');
+require_once __DIR__ . '/config/Environment.php';
+require_once __DIR__ . '/services/DomainResolver.php';
+Environment::load(__DIR__ . '/.env');
 
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
 
-if (preg_match($allowedOriginPattern, $origin) || $isLocalDev) {
+// localhost is only trusted outside production
+$isLocalDev = Environment::get('APP_ENV', 'production') === 'development'
+  && preg_match('/^http:\/\/localhost(:\d+)?$/i', $origin) === 1;
+
+if (DomainResolver::isAllowedOrigin($origin) || $isLocalDev) {
   header("Access-Control-Allow-Origin: {$origin}");
   header('Access-Control-Allow-Credentials: true');
 }
 
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization');
+header('Access-Control-Max-Age: 600');
 header('Vary: Origin');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {

@@ -37,7 +37,7 @@ class AuthMiddleware
     $request->user = $payload;
   }
 
-  private function currentTokenVersion(int $userId): ?int
+  public function currentTokenVersion(int $userId): ?int
   {
     $cached = TokenVersionCache::get($userId);
     if ($cached !== null) {
